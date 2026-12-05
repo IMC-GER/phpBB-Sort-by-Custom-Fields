@@ -2,8 +2,8 @@
     "name": "imcger/sortbycustomfields",
     "type": "phpbb-extension",
     "description": "This extension allows you to sort the member list according to the custom profile fields.",
-    "version": "1.0.1",
-    "time": "2026-03-13",
+    "version": "1.0.2",
+    "time": "2026-12-05",
     "keywords": ["phpbb", "extension", "sortbycustomfields"],
     "license": "GPL-2.0-only",
     "authors": [
@@ -24,9 +24,9 @@
             "phpbb/phpbb": ">=3.3.1,<4.0.0@dev"
         },
         "version-check": {
-            "host": "raw.githubusercontent.com",
-            "directory": "/IMC-GER/phpBB-Sort-by-Custom-Fields/master",
-            "filename": "versions_check.json",
+            "host": "www.phpbb.com",
+            "directory": "/customise/db/extension/sortbycustomfields",
+            "filename": "version_check",
             "ssl": true
         }
     }

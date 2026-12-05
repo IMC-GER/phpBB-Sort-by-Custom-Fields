@@ -18,6 +18,8 @@ class sbcf_main_listener implements EventSubscriberInterface
 	protected string $sortby;
 	protected string $sort_dir;
 	protected string $first_char;
+	protected string $sql_select;
+	protected string $sql_where;
 
 	public function __construct
 	(
@@ -27,19 +29,24 @@ class sbcf_main_listener implements EventSubscriberInterface
 		protected \phpbb\profilefields\manager $pf_manager,
 		protected \phpbb\template\template $template,
 		protected \phpbb\request\request $request,
+		protected \phpbb\auth\auth $auth,
+		protected string $root_path,
+		protected string $php_ext,
 	)
 	{
-		$this->sortby	  = $this->request->variable('imcsort', '');
-		$this->sort_dir	  = $this->request->variable('sd', 'a');
-		$this->first_char = $this->request->variable('first_char', '');
+		$this->total_users	= 0;
+		$this->mode			= $this->request->variable('mode', '');
+		$this->sortby		= htmlspecialchars_decode($this->request->variable('imcsort', ''), ENT_COMPAT);
+		$this->sort_dir		= $this->request->variable('sd', 'a');
 	}
 
 	public static function getSubscribedEvents(): array
 	{
 		return [
 			'core.memberlist_modify_sort_pagination_params' => 'memberlist_modify_sort_pagination_params',
+			'core.memberlist_modify_sql_query_data'			=> 'memberlist_modify_sql_query_data',
 			'core.memberlist_modify_memberrow_sql'			=> 'memberlist_modify_memberrow_sql',
-			'core.memberlist_memberrow_before'				=> 'memberlist_memberrow_before',
+			'core.memberlist_modify_template_vars'			=> 'memberlist_modify_template_vars',
 		];
 	}
 
@@ -48,36 +55,33 @@ class sbcf_main_listener implements EventSubscriberInterface
 		$this->total_users = $event['total_users'];
 
 		$params	  = $event['params'];
-		$params[] = "imcsort=" . $this->request->variable('imcsort', '');
+		$params[] = "imcsort=" . urlencode($this->sortby);
 		$event['params'] = $params;
+	}
+
+	public function memberlist_modify_sql_query_data(object $event): void
+	{
+		$this->sql_select	  = $event['sql_select'];
+		$this->sql_where	  = $event['sql_where'];
 	}
 
 	public function memberlist_modify_memberrow_sql(object $event): void
 	{
-		$start		= $this->request->variable('start', 0);
-		$sort_dir	= ($this->sort_dir == 'a') ? 'ASC' : 'DESC';
-		$user_types = [USER_NORMAL, USER_FOUNDER];
-		$sql_where  = '';
-
-		if ($this->sortby)
+		if ($this->sortby && $this->total_users > 0)
 		{
-			$start	= $this->pagination->validate_start($start, $this->config['topics_per_page'], $this->total_users);
-			$sortby	= $this->db->sql_escape($this->sortby);
+			$start		= max(0, $this->request->variable('start', 0));
+			$start		= $this->pagination->validate_start($start, $this->config['topics_per_page'], $this->total_users);
+			$sortby		= $this->db->sql_escape(strtolower('pf_' . $this->sortby));
+			$sort_dir	= ($this->sort_dir == 'a') ? 'ASC' : 'DESC';
+			$user_types	= [USER_NORMAL, USER_FOUNDER];
 
-			if ($this->first_char == 'other')
+			if ($this->auth->acl_get('a_user'))
 			{
-				for ($i = 97; $i < 123; $i++)
-				{
-					$sql_where .= ' AND u.username_clean NOT ' . $this->db->sql_like_expression(chr($i) . $this->db->get_any_char());
-				}
-			}
-			else if ($this->first_char)
-			{
-				$sql_where .= ' AND u.username_clean ' . $this->db->sql_like_expression(substr($this->first_char, 0, 1) . $this->db->get_any_char());
+				$user_types[] = USER_INACTIVE;
 			}
 
 			$sql_array = [
-				'SELECT'    => 'u.user_id',
+				'SELECT'    => 'u.user_id, u.username_clean, pf.' . $sortby . $this->sql_select,
 				'FROM'      => [USERS_TABLE => 'u'],
 				'LEFT_JOIN' => [
 					[
@@ -85,15 +89,22 @@ class sbcf_main_listener implements EventSubscriberInterface
 						'ON'   => 'u.user_id = pf.user_id',
 					],
 				],
-				'WHERE'     => $this->db->sql_in_set('u.user_type', $user_types) . $sql_where,
-				'ORDER_BY'  => $this->db->sql_lower_text('pf.pf_' . $sortby) . ' ' . $sort_dir . ', u.username_clean ASC',
+				'WHERE'     => $this->db->sql_in_set('u.user_type', $user_types) . $this->sql_where,
+				'ORDER_BY'  => 'pf.' . $sortby . ' ' . $sort_dir . ', u.username_clean ASC',
 			];
 
 			$sql    = $this->db->sql_build_query('SELECT', $sql_array);
 			$result = $this->db->sql_query_limit($sql, $this->config['topics_per_page'], $start);
 
 			$rowset = $this->db->sql_fetchrowset($result);
-			$user_list = array_column($rowset, 'user_id');
+			$this->db->sql_freeresult($result);
+
+			$user_list = array_map('intval', array_column($rowset, 'user_id'));
+
+			if (!count($user_list))
+			{
+				return;
+			}
 
 			$sql_array = [
 				'SELECT'	=> 'u.*',
@@ -108,24 +119,42 @@ class sbcf_main_listener implements EventSubscriberInterface
 		}
 	}
 
-	public function memberlist_memberrow_before(): void
+	public function memberlist_modify_template_vars(): void
 	{
-		$first_char_para = $this->first_char ? "&amp;first_char={$this->first_char}" : '';
-
 		// Set custom profile fields
 		if ($this->config['load_cpf_memberlist'])
 		{
 			$this->template->destroy_block_vars('custom_fields');
 
+			$params = $this->get_url_params();
+
 			$cpf_rows = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
 			foreach ($cpf_rows as $cpf)
 			{
-				$sort_dir = '&amp;sd=' . (($this->sortby == $cpf['PROFILE_FIELD_IDENT'] && $this->sort_dir == 'a') ? 'd' : 'a');
-				$cpf_sort = '&amp;imcsort=' . $cpf['PROFILE_FIELD_IDENT'];
+				$params['sd']	   = (($this->sortby == $cpf['PROFILE_FIELD_IDENT'] && $this->sort_dir == 'a') ? 'd' : 'a');
+				$params['imcsort'] = urlencode($cpf['PROFILE_FIELD_IDENT']);
 
-				$cpf['PROFILE_FIELD_NAME'] = '<a href="./memberlist.php?mode=&amp;sk=a' . $sort_dir . $cpf_sort . $first_char_para . '">' . $cpf["PROFILE_FIELD_NAME"] . '</a>';
+				$cpf['PROFILE_FIELD_NAME'] = '<a href="' . append_sid($this->root_path . 'memberlist.' . $this->php_ext, $params) . '">' . $cpf["PROFILE_FIELD_NAME"] . '</a>';
 				$this->template->assign_block_vars('custom_fields', $cpf);
 			}
 		}
+	}
+
+	protected function get_url_params(): array
+	{
+		$params = $sort_params = [];
+		$param_keys = $this->request->variable_names();
+
+		foreach ($param_keys as $key)
+		{
+			if ($this->request->variable($key, '') == '')
+			{
+				continue;
+			}
+
+			$params[urlencode(htmlspecialchars_decode($key, ENT_COMPAT))] = urlencode(htmlspecialchars_decode($this->request->variable($key, ''), ENT_COMPAT));
+		}
+
+		return $params;
 	}
 }
