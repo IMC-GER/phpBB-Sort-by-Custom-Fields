@@ -26,20 +26,5 @@ Go to “ACP” > “Customise” > “Manage extensions” and enable the “So
 - Click the `Disable` link for “Sort by custom fields”.
 - To permanently uninstall, click `Delete Data`, then delete the `sortbycustomfields` folder from `phpBB3/ext/imcger/`.
 
-## Changelog
-- v1.0.2 05.12.2026
-  - Added: Range check for requested variables.
-  - Added: Encoding of URL parameter.
-  - Fixed: The memory allocated for the SQL query is not released.
-  - Fixed: The SQL query does not work with PostgreSQL.
-  - Fixed: SQL error, no values specified for SQL IN comparison.
-  - Fixed: When using the “Find a Member” feature, an incorrect list was displayed.
-
-- v1.0.1 13.03.2026
-  - Fixed: SQL injection risk by GET var ´imcsort´ 
-  - Fixed: Sorted by uppercase and lowercase letters
-
-- v1.0.0 20.10.2025
-
 ## License
 [GPLv2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)

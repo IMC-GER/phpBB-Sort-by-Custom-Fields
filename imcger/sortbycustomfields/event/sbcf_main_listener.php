@@ -36,7 +36,7 @@ class sbcf_main_listener implements EventSubscriberInterface
 	{
 		$this->total_users	= 0;
 		$this->mode			= $this->request->variable('mode', '');
-		$this->sortby		= htmlspecialchars_decode($this->request->variable('imcsort', ''), ENT_COMPAT);
+		$this->sortby		= htmlspecialchars_decode($this->request->variable('sk', ''), ENT_COMPAT);
 		$this->sort_dir		= $this->request->variable('sd', 'a');
 	}
 
@@ -55,7 +55,7 @@ class sbcf_main_listener implements EventSubscriberInterface
 		$this->total_users = $event['total_users'];
 
 		$params	  = $event['params'];
-		$params[] = "imcsort=" . urlencode($this->sortby);
+		$params[] = "sk=" . urlencode($this->sortby);
 		$event['params'] = $params;
 	}
 
@@ -67,7 +67,10 @@ class sbcf_main_listener implements EventSubscriberInterface
 
 	public function memberlist_modify_memberrow_sql(object $event): void
 	{
-		if ($this->sortby && $this->total_users > 0)
+		$cpf_rows	 = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
+		$sort_params = array_column($cpf_rows, 'PROFILE_FIELD_IDENT');
+
+		if (in_array($this->sortby, $sort_params) && $this->total_users > 0)
 		{
 			$start		= max(0, $this->request->variable('start', 0));
 			$start		= $this->pagination->validate_start($start, $this->config['topics_per_page'], $this->total_users);
@@ -80,13 +83,16 @@ class sbcf_main_listener implements EventSubscriberInterface
 				$user_types[] = USER_INACTIVE;
 			}
 
+			// Do not list empty fields from this table at the beginning or end of the list
+			$not_empty = ($this->db->get_sql_layer() == 'oracle') ? 'pf.' . $sortby . ' IS NOT NULL' : 'pf.' . $sortby . " <> ''";
+
 			$sql_array = [
 				'SELECT'    => 'u.user_id, u.username_clean, pf.' . $sortby . $this->sql_select,
 				'FROM'      => [USERS_TABLE => 'u'],
 				'LEFT_JOIN' => [
 					[
 						'FROM' => [PROFILE_FIELDS_DATA_TABLE => 'pf', ],
-						'ON'   => 'u.user_id = pf.user_id',
+						'ON'   => 'u.user_id = pf.user_id AND ' . $not_empty,
 					],
 				],
 				'WHERE'     => $this->db->sql_in_set('u.user_type', $user_types) . $this->sql_where,
@@ -119,24 +125,32 @@ class sbcf_main_listener implements EventSubscriberInterface
 		}
 	}
 
-	public function memberlist_modify_template_vars(): void
+	public function memberlist_modify_template_vars(object $event): void
 	{
 		// Set custom profile fields
 		if ($this->config['load_cpf_memberlist'])
 		{
+			$custom_fields = [];
+			$sort_options  = $event['template_vars']['S_MODE_SELECT'];
 			$this->template->destroy_block_vars('custom_fields');
-
 			$params = $this->get_url_params();
 
 			$cpf_rows = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
 			foreach ($cpf_rows as $cpf)
 			{
-				$params['sd']	   = (($this->sortby == $cpf['PROFILE_FIELD_IDENT'] && $this->sort_dir == 'a') ? 'd' : 'a');
-				$params['imcsort'] = urlencode($cpf['PROFILE_FIELD_IDENT']);
+				$selected = ($this->sortby == $cpf['PROFILE_FIELD_IDENT']) ? ' selected' : '';
+				$sort_options .= '<option value="' . $cpf['PROFILE_FIELD_IDENT'] . '"' . $selected . '>' . $cpf['PROFILE_FIELD_NAME'] . '</option>';
+
+				$params['sd'] = (($this->sortby == $cpf['PROFILE_FIELD_IDENT'] && $this->sort_dir == 'a') ? 'd' : 'a');
+				$params['sk'] = urlencode($cpf['PROFILE_FIELD_IDENT']);
 
 				$cpf['PROFILE_FIELD_NAME'] = '<a href="' . append_sid($this->root_path . 'memberlist.' . $this->php_ext, $params) . '">' . $cpf["PROFILE_FIELD_NAME"] . '</a>';
 				$this->template->assign_block_vars('custom_fields', $cpf);
 			}
+
+			$this->template->assign_vars([
+				'S_SORT_OPTIONS' => $sort_options,
+			]);
 		}
 	}
 
