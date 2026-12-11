@@ -17,7 +17,6 @@ class sbcf_main_listener implements EventSubscriberInterface
 	protected int	 $total_users;
 	protected string $sortby;
 	protected string $sort_dir;
-	protected string $first_char;
 	protected string $sql_select;
 	protected string $sql_where;
 
@@ -35,7 +34,6 @@ class sbcf_main_listener implements EventSubscriberInterface
 	)
 	{
 		$this->total_users	= 0;
-		$this->mode			= $this->request->variable('mode', '');
 		$this->sortby		= htmlspecialchars_decode($this->request->variable('sk', ''), ENT_COMPAT);
 		$this->sort_dir		= $this->request->variable('sd', 'a');
 	}
@@ -50,79 +48,72 @@ class sbcf_main_listener implements EventSubscriberInterface
 		];
 	}
 
+	public function memberlist_modify_sql_query_data(object $event): void
+	{
+		$this->sql_select	= $event['sql_select'];
+		$this->sql_where	= $event['sql_where'];
+		$this->order_by		= $event['order_by'];
+		$this->sort_dir		= $event['sort_dir'];
+	}
+
 	public function memberlist_modify_sort_pagination_params(object $event): void
 	{
 		$this->total_users = $event['total_users'];
 
 		$params	  = $event['params'];
 		$params[] = "sk=" . urlencode($this->sortby);
-		$event['params'] = $params;
-	}
 
-	public function memberlist_modify_sql_query_data(object $event): void
-	{
-		$this->sql_select	  = $event['sql_select'];
-		$this->sql_where	  = $event['sql_where'];
+		$cpf_rows = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
+		foreach ($cpf_rows as $cpf)
+		{
+			$params[] = urlencode($cpf['PROFILE_FIELD_IDENT']) . '=' . urlencode(htmlspecialchars_decode($this->request->variable($cpf['PROFILE_FIELD_IDENT'], ''), ENT_COMPAT));
+		}
+
+		$event['params'] = $params;
+
+		$sql_array = $this->build_sql_query($this->sql_select, $this->sql_where, $this->order_by, $this->sort_dir);
+
+		$sql_array['SELECT'] = 'COUNT(u.user_id) AS total_users';
+		unset($sql_array['ORDER_BY']);
+
+		$sql    = $this->db->sql_build_query('SELECT', $sql_array);
+		$result = $this->db->sql_query($sql);
+		$this->total_users = (int) $this->db->sql_fetchfield('total_users');
+		$this->db->sql_freeresult($result);
+
+		$event['total_users'] = $this->total_users;
 	}
 
 	public function memberlist_modify_memberrow_sql(object $event): void
 	{
-		$cpf_rows	 = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
-		$sort_params = array_column($cpf_rows, 'PROFILE_FIELD_IDENT');
+		$start		= max(0, $this->request->variable('start', 0));
+		$start		= $this->pagination->validate_start($start, $this->config['topics_per_page'], $this->total_users);
+		$sql_array	= $this->build_sql_query($this->sql_select, $this->sql_where, $this->order_by, $this->sort_dir);
 
-		if (in_array($this->sortby, $sort_params) && $this->total_users > 0)
+		$sql    = $this->db->sql_build_query('SELECT', $sql_array);
+		$result = $this->db->sql_query_limit($sql, $this->config['topics_per_page'], $start);
+
+		$rowset = $this->db->sql_fetchrowset($result);
+		$this->db->sql_freeresult($result);
+
+		$user_list = array_map('intval', array_column($rowset, 'user_id'));
+
+		if (!count($user_list))
 		{
-			$start		= max(0, $this->request->variable('start', 0));
-			$start		= $this->pagination->validate_start($start, $this->config['topics_per_page'], $this->total_users);
-			$sortby		= $this->db->sql_escape(strtolower('pf_' . $this->sortby));
-			$sort_dir	= ($this->sort_dir == 'a') ? 'ASC' : 'DESC';
-			$user_types	= [USER_NORMAL, USER_FOUNDER];
-
-			if ($this->auth->acl_get('a_user'))
-			{
-				$user_types[] = USER_INACTIVE;
-			}
-
-			// Do not list empty fields from this table at the beginning or end of the list
-			$not_empty = ($this->db->get_sql_layer() == 'oracle') ? 'pf.' . $sortby . ' IS NOT NULL' : 'pf.' . $sortby . " <> ''";
-
-			$sql_array = [
-				'SELECT'    => 'u.user_id, u.username_clean, pf.' . $sortby . $this->sql_select,
-				'FROM'      => [USERS_TABLE => 'u'],
-				'LEFT_JOIN' => [
-					[
-						'FROM' => [PROFILE_FIELDS_DATA_TABLE => 'pf', ],
-						'ON'   => 'u.user_id = pf.user_id AND ' . $not_empty,
-					],
-				],
-				'WHERE'     => $this->db->sql_in_set('u.user_type', $user_types) . $this->sql_where,
-				'ORDER_BY'  => 'pf.' . $sortby . ' ' . $sort_dir . ', u.username_clean ASC',
-			];
-
-			$sql    = $this->db->sql_build_query('SELECT', $sql_array);
-			$result = $this->db->sql_query_limit($sql, $this->config['topics_per_page'], $start);
-
-			$rowset = $this->db->sql_fetchrowset($result);
-			$this->db->sql_freeresult($result);
-
-			$user_list = array_map('intval', array_column($rowset, 'user_id'));
-
-			if (!count($user_list))
-			{
-				return;
-			}
-
-			$sql_array = [
-				'SELECT'	=> 'u.*',
-				'FROM'		=> [
-					USERS_TABLE => 'u'
-				],
-				'WHERE' 	=> $this->db->sql_in_set('u.user_id', $user_list),
-			];
-
-			$event['sql_array'] = $sql_array;
-			$event['user_list'] = $user_list;
+			$event['user_list'] = [];
+			return;
 		}
+
+		$sql_array = [
+			'SELECT'	=> 'u.*',
+			'FROM'		=> [
+				USERS_TABLE => 'u'
+			],
+			'WHERE' 	=> $this->db->sql_in_set('u.user_id', $user_list),
+		];
+
+		$event['sql_array'] = $sql_array;
+		$event['user_list'] = $user_list;
 	}
 
 	public function memberlist_modify_template_vars(object $event): void
@@ -130,28 +121,118 @@ class sbcf_main_listener implements EventSubscriberInterface
 		// Set custom profile fields
 		if ($this->config['load_cpf_memberlist'])
 		{
-			$custom_fields = [];
 			$sort_options  = $event['template_vars']['S_MODE_SELECT'];
-			$this->template->destroy_block_vars('custom_fields');
-			$params = $this->get_url_params();
 
 			$cpf_rows = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
 			foreach ($cpf_rows as $cpf)
 			{
 				$selected = ($this->sortby == $cpf['PROFILE_FIELD_IDENT']) ? ' selected' : '';
 				$sort_options .= '<option value="' . $cpf['PROFILE_FIELD_IDENT'] . '"' . $selected . '>' . $cpf['PROFILE_FIELD_NAME'] . '</option>';
+			}
 
+			$cpf_search_fields = $this->generate_profile_fields_template_search_fields($cpf_rows);
+			$this->generate_profile_fields_template_custom_fields($cpf_rows);
+
+			$this->template->assign_vars([
+				'S_SORT_OPTIONS'		 => $sort_options,
+				'sbcf_cpf_search_fields' => $cpf_search_fields,
+			]);
+		}
+	}
+
+	protected function build_sql_query(string $sql_select, string $sql_where, string $order_by, string $sort_dir): array
+	{
+		$sortby_field = '';
+		$not_empty	  = '';
+
+		$sort_dir	 = ($this->request->variable('sd', 'a') == 'a') ? 'ASC' : 'DESC';
+		$cpf_rows	 = $this->pf_manager->generate_profile_fields_template_headlines('field_show_on_ml');
+		$sort_params = array_column($cpf_rows, 'PROFILE_FIELD_IDENT');
+		$sortby		 = htmlspecialchars_decode($this->request->variable('sk', ''), ENT_COMPAT);
+
+		if (in_array($sortby, $sort_params))
+		{
+			$sortby_field = 'pf.' . $this->db->sql_escape(strtolower('pf_' . $sortby));
+			$order_by	  = 'LOWER(' . $sortby_field . ') ' . $sort_dir . ', u.username_clean ASC';
+
+			// Do not list empty fields from this table at the beginning or end of the list
+			$not_empty = ' AND ' . (($this->db->get_sql_layer() == 'oracle') ? $sortby_field . ' IS NOT NULL' : $sortby_field . " <> ''");
+		}
+
+		$user_types	= [USER_NORMAL, USER_FOUNDER];
+
+		if ($this->auth->acl_get('a_user'))
+		{
+			$user_types[] = USER_INACTIVE;
+		}
+
+		$search_fields = array_column($cpf_rows, 'PROFILE_FIELD_IDENT');
+
+		foreach ($search_fields as $field)
+		{
+			$search_field = $this->db->sql_escape($this->request->variable($field, '', true));
+
+			// Do not list empty fields from this table at the beginning or end of the list
+			$not_empty_field = ' AND ' . (($this->db->get_sql_layer() == 'oracle') ? 'pfs.pf_' . $field . ' IS NOT NULL' : 'pfs.pf_' . $field . " <> ''");
+			$sql_where		.= ($search_field) ? ' AND LOWER(pfs.pf_' . $field . ') ' . $this->db->sql_like_expression(str_replace('*', $this->db->get_any_char(), utf8_clean_string(strtolower($search_field)))) . $not_empty_field : '';
+		}
+
+		$sql_array = [
+			'SELECT'    => 'u.user_id, u.username_clean' . (($sortby_field) ? (', ' . $sortby_field) : '') . $sql_select,
+			'FROM'      => [USERS_TABLE => 'u'],
+			'WHERE'     => $this->db->sql_in_set('u.user_type', $user_types) . $sql_where,
+			'ORDER_BY'  => $order_by,
+		];
+
+		if (!empty($sortby_field))
+		{
+			$sql_array['LEFT_JOIN'][] = [
+				'FROM' => [PROFILE_FIELDS_DATA_TABLE => 'pf', ],
+				'ON'   => 'u.user_id = pf.user_id' . $not_empty,
+			];
+		}
+
+		if (str_contains($sql_where, 'pfs'))
+		{
+			$sql_array['LEFT_JOIN'][] = [
+				'FROM' => [PROFILE_FIELDS_DATA_TABLE => 'pfs', ],
+				'ON'   => 'u.user_id = pfs.user_id',
+			];
+		}
+
+		return $sql_array;
+	}
+
+	protected function generate_profile_fields_template_custom_fields(array $cpf_rows): void
+	{
+		$this->template->destroy_block_vars('custom_fields');
+		$params = $this->get_url_params();
+
+		foreach ($cpf_rows as $cpf)
+		{
 				$params['sd'] = (($this->sortby == $cpf['PROFILE_FIELD_IDENT'] && $this->sort_dir == 'a') ? 'd' : 'a');
 				$params['sk'] = urlencode($cpf['PROFILE_FIELD_IDENT']);
 
 				$cpf['PROFILE_FIELD_NAME'] = '<a href="' . append_sid($this->root_path . 'memberlist.' . $this->php_ext, $params) . '">' . $cpf["PROFILE_FIELD_NAME"] . '</a>';
 				$this->template->assign_block_vars('custom_fields', $cpf);
-			}
-
-			$this->template->assign_vars([
-				'S_SORT_OPTIONS' => $sort_options,
-			]);
 		}
+	}
+
+	protected function generate_profile_fields_template_search_fields(array $cpf_rows): array
+	{
+		$cpf_search_fields = [];
+
+		foreach ($cpf_rows as $cpf)
+		{
+			$cpf_search_fields[] = [
+				'PROFILE_FIELD_IDENT' => $cpf['PROFILE_FIELD_IDENT'],
+				'PROFILE_FIELD_TYPE'  => $cpf['PROFILE_FIELD_TYPE'],
+				'PROFILE_FIELD_NAME'  => $cpf['PROFILE_FIELD_NAME'],
+				'PROFILE_FIELD_VALUE' => $this->request->variable($cpf['PROFILE_FIELD_IDENT'], ''),
+			];
+		}
+
+		return $cpf_search_fields;
 	}
 
 	protected function get_url_params(): array

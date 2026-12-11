@@ -1,9 +1,10 @@
 # Sort by custom fields
 
 ## Changelog
-- v1.1.0-b1 06.12.2026
+- v1.1.0-b2 11.12.2026
   - Changed: Do not list empty fields from this table at the beginning or end of the list
   - Added: Custom fields to Sort by select box.
+  - Added: Search for members based on custom profile field entries.
 
 - v1.0.2 05.12.2026
   - Added: Range check for requested variables.
