@@ -13,5 +13,5 @@
 ### Specifications
 
   - phpbb version:
-  - recenttopics version:
 
+  - sortbycustomfields version:

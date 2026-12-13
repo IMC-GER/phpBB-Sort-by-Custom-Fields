@@ -1,0 +1,17 @@
+{#
+ * Sort by custom fields
+ * An extension for the phpBB Forum Software package.
+ *
+ * @copyright (c) 2025, Thorsten Ahlers
+ * @license GNU General Public License, version 2 (GPL-2.0)
+ *
+ #}
+
+{% for sbcf_sf in sbcf_cpf_search_fields %}
+	{% if sbcf_sf.PROFILE_FIELD_TYPE in ['profilefields.type.text', 'profilefields.type.string', 'profilefields.type.url'] %}
+		<dl>
+			<dt><label for="{{ sbcf_sf.PROFILE_FIELD_IDENT }}">{{ sbcf_sf.PROFILE_FIELD_NAME ~ lang('COLON') }}</label></dt>
+			<dd><input class="inputbox medium" type="text" name="{{ sbcf_sf.PROFILE_FIELD_IDENT }}" id="{{ sbcf_sf.PROFILE_FIELD_IDENT }}" value="{{ sbcf_sf.PROFILE_FIELD_VALUE }}"></dd>
+		</dl>
+	{% endif %}
+{% endfor %}
