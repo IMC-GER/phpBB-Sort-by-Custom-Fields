@@ -35,7 +35,6 @@ class sbcf_main_listener implements EventSubscriberInterface
 	{
 		$this->total_users	= 0;
 		$this->sortby		= htmlspecialchars_decode($this->request->variable('sk', ''), ENT_COMPAT);
-		$this->sort_dir		= $this->request->variable('sd', 'a');
 	}
 
 	public static function getSubscribedEvents(): array
@@ -192,11 +191,19 @@ class sbcf_main_listener implements EventSubscriberInterface
 			];
 		}
 
-		if (str_contains($sql_where, 'pfs'))
+		if (str_contains($sql_where, 'pfs.'))
 		{
 			$sql_array['LEFT_JOIN'][] = [
 				'FROM' => [PROFILE_FIELDS_DATA_TABLE => 'pfs', ],
 				'ON'   => 'u.user_id = pfs.user_id',
+			];
+		}
+
+		if (str_contains($sql_where, 'ug.'))
+		{
+			$sql_array['LEFT_JOIN'][] = [
+				'FROM' => [USER_GROUP_TABLE => 'ug', ],
+				'ON'   => 'u.user_id = ug.user_id',
 			];
 		}
 
