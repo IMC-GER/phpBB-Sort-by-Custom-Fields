@@ -47,6 +47,9 @@ class sbcf_main_listener implements EventSubscriberInterface
 		];
 	}
 
+	/**
+	 * Get sql query data
+	 */
 	public function memberlist_modify_sql_query_data(object $event): void
 	{
 		$this->sql_select	= $event['sql_select'];
@@ -55,6 +58,10 @@ class sbcf_main_listener implements EventSubscriberInterface
 		$this->sort_dir		= $event['sort_dir'];
 	}
 
+	/**
+	 * Determine the total number of user
+	 * and set the pagination parameters
+	 */
 	public function memberlist_modify_sort_pagination_params(object $event): void
 	{
 		$this->total_users = $event['total_users'];
@@ -83,6 +90,9 @@ class sbcf_main_listener implements EventSubscriberInterface
 		$event['total_users'] = $this->total_users;
 	}
 
+	/**
+	 * Determine the list of user and set the sql array to build the memberlist
+	 */
 	public function memberlist_modify_memberrow_sql(object $event): void
 	{
 		$start		= max(0, $this->request->variable('start', 0));
@@ -115,6 +125,9 @@ class sbcf_main_listener implements EventSubscriberInterface
 		$event['user_list'] = $user_list;
 	}
 
+	/**
+	 * Set template vars and build options list for sort_by select box.
+	 */
 	public function memberlist_modify_template_vars(object $event): void
 	{
 		// Set custom profile fields
@@ -139,6 +152,10 @@ class sbcf_main_listener implements EventSubscriberInterface
 		}
 	}
 
+	/**
+	 * Build the SQL query to identify users
+	 * based on the user custom fields
+	 */
 	protected function build_sql_query(string $sql_select, string $sql_where, string $order_by, string $sort_dir): array
 	{
 		$sortby_field = '';
@@ -210,6 +227,9 @@ class sbcf_main_listener implements EventSubscriberInterface
 		return $sql_array;
 	}
 
+	/**
+	 * Adds a link to the heading of the custom profile field to sort the list
+	 */
 	protected function generate_profile_fields_template_custom_fields(array $cpf_rows): void
 	{
 		$this->template->destroy_block_vars('custom_fields');
@@ -225,6 +245,9 @@ class sbcf_main_listener implements EventSubscriberInterface
 		}
 	}
 
+	/**
+	 * Define template variables to create text input fields in the search form
+	 */
 	protected function generate_profile_fields_template_search_fields(array $cpf_rows): array
 	{
 		$cpf_search_fields = [];
@@ -235,13 +258,16 @@ class sbcf_main_listener implements EventSubscriberInterface
 				'PROFILE_FIELD_IDENT' => $cpf['PROFILE_FIELD_IDENT'],
 				'PROFILE_FIELD_TYPE'  => $cpf['PROFILE_FIELD_TYPE'],
 				'PROFILE_FIELD_NAME'  => $cpf['PROFILE_FIELD_NAME'],
-				'PROFILE_FIELD_VALUE' => $this->request->variable($cpf['PROFILE_FIELD_IDENT'], ''),
+				'PROFILE_FIELD_VALUE' => htmlspecialchars_decode($this->request->variable($cpf['PROFILE_FIELD_IDENT'], ''), ENT_COMPAT),
 			];
 		}
 
 		return $cpf_search_fields;
 	}
 
+	/**
+	 * Retrieving the requested variables
+	 */
 	protected function get_url_params(): array
 	{
 		$params = $sort_params = [];
