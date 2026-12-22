@@ -1,8 +1,8 @@
 # Sort by custom fields
 
 ## Description
-This extension allows you to search for members based on custom profile field entries and sort the member list according to the custom profile fields.
-You can sort by location or other fields.
+With this extension, you can search for members based on entries in custom profile fields and sort the member list by these custom profile fields.
+This extension adds search fields for profile fields of the “Text”, “Textarea” or “URL” type.
 
 [![Tests](https://github.com/IMC-GER/phpBB-Sort-by-Custom-Fields/actions/workflows/tests.yml/badge.svg)](https://github.com/IMC-GER/phpBB-Sort-by-Custom-Fields/actions/workflows/tests.yml)
 
