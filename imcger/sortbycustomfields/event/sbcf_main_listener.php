@@ -172,7 +172,21 @@ class sbcf_main_listener implements EventSubscriberInterface
 			$order_by	  = 'LOWER(' . $sortby_field . ') ' . $sort_dir . ', u.username_clean ASC';
 
 			// Do not list empty fields from this table at the beginning or end of the list
-			$not_empty = ' AND ' . (($this->db->get_sql_layer() == 'oracle') ? $sortby_field . ' IS NOT NULL' : $sortby_field . " <> ''");
+			switch ($this->db->get_sql_layer())
+			{
+				case 'oracle':
+					$not_empty = ' AND dbms_lob.getlength(' . $sortby_field . ') > 0';
+				break;
+
+				case 'mssql_odbc':
+				case 'mssqlnative':
+					$not_empty = ' AND DATALENGTH(' . $sortby_field . ') > 0';
+				break;
+
+				default:
+					$not_empty = ' AND ' . $sortby_field . ' IS NOT NULL AND ' . $sortby_field . " <> ''";
+				break;
+			}
 		}
 
 		$user_types	= [USER_NORMAL, USER_FOUNDER];
@@ -186,11 +200,26 @@ class sbcf_main_listener implements EventSubscriberInterface
 
 		foreach ($search_fields as $field)
 		{
-			$search_field = $this->db->sql_escape($this->request->variable($field, '', true));
+			$search_term = $this->db->sql_escape($this->request->variable($field, '', true));
 
 			// Do not list empty fields from this table at the beginning or end of the list
-			$not_empty_field = ' AND ' . (($this->db->get_sql_layer() == 'oracle') ? 'pfs.pf_' . $field . ' IS NOT NULL' : 'pfs.pf_' . $field . " <> ''");
-			$sql_where		.= ($search_field) ? ' AND LOWER(pfs.pf_' . $field . ') ' . $this->db->sql_like_expression(str_replace('*', $this->db->get_any_char(), utf8_clean_string(strtolower($search_field)))) . $not_empty_field : '';
+			switch ($this->db->get_sql_layer())
+			{
+				case 'oracle':
+					$not_empty_field = ' AND dbms_lob.getlength(pfs.pf_' . $field . ') > 0';
+				break;
+
+				case 'mssql_odbc':
+				case 'mssqlnative':
+					$not_empty_field = ' AND DATALENGTH(pfs.pf_' . $field . ') > 0';
+				break;
+
+				default:
+					$not_empty_field = ' AND pfs.pf_' . $field . ' IS NOT NULL AND pfs.pf_' . $field . " <> ''";
+				break;
+			}
+
+			$sql_where .= ($search_term) ? ' AND LOWER(pfs.pf_' . $field . ') ' . $this->db->sql_like_expression(str_replace('*', $this->db->get_any_char(), utf8_clean_string(strtolower($search_term)))) . $not_empty_field : '';
 		}
 
 		$sql_array = [
